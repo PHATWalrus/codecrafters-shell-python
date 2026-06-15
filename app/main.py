@@ -11,10 +11,17 @@ def find_executable(cmd_name):
     path = os.environ.get("PATH", "")
     if not path:
         return None
+    
+    extensions = [""]
+    if os.name == "nt":
+        ext_list = os.environ.get("PATHEXT", "").split(os.pathsep)
+        extensions.extend(ext_list)
+
     for directory in path.split(os.pathsep):
-        file_path = os.path.join(directory, cmd_name)
-        if os.path.isfile(file_path) and os.access(file_path, os.X_OK):
-            return file_path
+        for ext in extensions:
+            file_path = os.path.join(directory, cmd_name + ext)
+            if os.path.isfile(file_path) and os.access(file_path, os.X_OK):
+                return file_path
     return None
 
 
