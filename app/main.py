@@ -26,7 +26,7 @@ def find_executable(cmd_name):
 
 
 def main():
-    builtins = {"echo", "exit", "type", "pwd"}
+    builtins = {"echo", "exit", "type", "pwd", "cd"}
     while True:
         sys.stdout.write("$ ")
         try:
@@ -51,6 +51,13 @@ def main():
             print(" ".join(parts[1:]))
         elif cmd_name == "pwd":
             print(os.getcwd())
+        elif cmd_name == "cd":
+            if len(parts) > 1:
+                target_dir = parts[1]
+                try:
+                    os.chdir(target_dir)
+                except Exception:
+                    print(f"cd: {target_dir}: No such file or directory")
         elif cmd_name == "type":
             if len(parts) > 1:
                 # check each command name
