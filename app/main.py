@@ -559,28 +559,41 @@ def run_builtin(cmd, clean_tokens, builtins):
                 history_list.clear()
                 return
             elif arg == "-r":
+                target_file = os.path.abspath(os.path.expanduser(clean_tokens[2] if len(clean_tokens) > 2 else hist_file))
                 try:
-                    with open(hist_file, "r") as f:
+                    with open(target_file, "r") as f:
                         for line in f:
                             history_list.append(line.strip('\n'))
-                except Exception:
-                    pass
+                except Exception as e:
+                    import traceback
+                    traceback.print_exc(file=sys.stderr)
                 return
             elif arg == "-w":
+                target_file = os.path.abspath(os.path.expanduser(clean_tokens[2] if len(clean_tokens) > 2 else hist_file))
                 try:
-                    with open(hist_file, "w") as f:
+                    dirname = os.path.dirname(target_file)
+                    if dirname:
+                        os.makedirs(dirname, exist_ok=True)
+                    sys.stderr.write(f"DIAG: dirname={repr(dirname)}, exists={os.path.exists(dirname)}, isdir={os.path.isdir(dirname)}\n")
+                    with open(target_file, "w") as f:
                         for line in history_list:
                             f.write(line + "\n")
-                except Exception:
-                    pass
+                except Exception as e:
+                    import traceback
+                    traceback.print_exc(file=sys.stderr)
                 return
             elif arg == "-a":
+                target_file = os.path.abspath(os.path.expanduser(clean_tokens[2] if len(clean_tokens) > 2 else hist_file))
                 try:
-                    with open(hist_file, "a") as f:
+                    dirname = os.path.dirname(target_file)
+                    if dirname:
+                        os.makedirs(dirname, exist_ok=True)
+                    with open(target_file, "a") as f:
                         for line in history_list:
                             f.write(line + "\n")
-                except Exception:
-                    pass
+                except Exception as e:
+                    import traceback
+                    traceback.print_exc(file=sys.stderr)
                 return
             try:
                 limit = int(arg)
