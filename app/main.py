@@ -294,21 +294,36 @@ def get_completions(line):
     return sorted(stuff), word_prefix, line_before
 
 
-def reap_jobs():
-    # check zombie processes without blocking 💀
+def check_and_update_jobs():
+    # checking n updating job status without blocking 💀
     for job_id in sorted(jobs_table.keys()):
         job = jobs_table[job_id]
-        pid = job["pid"]
-        try:
-            res_pid, status = os.waitpid(pid, os.WNOHANG)
-            if res_pid == pid:
-                print(f"[{job_id}]+ Done {job['command']}")
-                del jobs_table[job_id]
-        except ChildProcessError:
-            print(f"[{job_id}]+ Done {job['command']}")
+        if job["status"] == "Running":
+            pid = job["pid"]
+            try:
+                res_pid, status = os.waitpid(pid, os.WNOHANG)
+                if res_pid == pid:
+                    job["status"] = "Done"
+            except ChildProcessError:
+                job["status"] = "Done"
+            except Exception:
+                pass
+
+
+def reap_jobs():
+    check_and_update_jobs()
+    sorted_keys = sorted(jobs_table.keys())
+    for job_id in sorted_keys:
+        j = jobs_table[job_id]
+        if j["status"] == "Done":
+            if job_id == sorted_keys[-1]:
+                sign = "+"
+            elif len(sorted_keys) >= 2 and job_id == sorted_keys[-2]:
+                sign = "-"
+            else:
+                sign = " "
+            print(f"[{job_id}]{sign}  Done{' ' * 17}{j['command']}")
             del jobs_table[job_id]
-        except Exception:
-            pass
 
 
 def read_line_raw(prompt):
@@ -443,6 +458,7 @@ def run_builtin(cmd, clean_tokens, builtins):
                     else:
                         print(f"{arg}: not found")
     elif cmd == "jobs":
+        check_and_update_jobs()
         sorted_keys = sorted(jobs_table.keys())
         # praying to the python gods that my job signs don't segfault 😭
         for j_id in sorted_keys:
@@ -453,7 +469,12 @@ def run_builtin(cmd, clean_tokens, builtins):
                 sign = "-"
             else:
                 sign = " "
-            print(f"[{j_id}]{sign}  {j['status']:<24}{j['command']}")
+            cmd_to_print = j["command"]
+            if j["status"] == "Running":
+                cmd_to_print += " &"
+            print(f"[{j_id}]{sign}  {j['status']}{' ' * 17}{cmd_to_print}")
+            if j["status"] == "Done":
+                del jobs_table[j_id]
     elif cmd == "complete":
         if len(clean_tokens) == 1:
             for c_name in sorted(completions.keys()):
@@ -611,7 +632,10 @@ def main():
                 job_id = 1
                 while job_id in jobs_table:
                     job_id += 1
-                jobs_table[job_id] = {"pid": pids[-1], "command": command, "status": "Running"}
+                clean_cmd = command.strip()
+                if clean_cmd.endswith('&'):
+                    clean_cmd = clean_cmd[:-1].strip()
+                jobs_table[job_id] = {"pid": pids[-1], "command": clean_cmd, "status": "Running"}
                 print(f"[{job_id}] {pids[-1]}")
         except Exception as e:
             print(e, file=sys.stderr)
