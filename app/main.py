@@ -15,6 +15,8 @@ jobs_table = {}
 completions = {}
 history_list = []
 shell_variables = {}
+plsWriteFromHere = 0 # tracks where to write history from so we dont duplicate stuff 💀
+
 
 
 def find_executable(cmd_name):
@@ -552,11 +554,13 @@ def run_builtin(cmd, clean_tokens, builtins):
             else:
                 completions.clear()
     elif cmd == "history":
+        global plsWriteFromHere
         hist_file = os.environ.get("HISTFILE", os.path.expanduser("~/.bash_history"))
         if len(clean_tokens) > 1:
             arg = clean_tokens[1]
             if arg == "-c":
                 history_list.clear()
+                plsWriteFromHere = 0
                 return
             elif arg == "-r":
                 target_file = os.path.abspath(os.path.expanduser(clean_tokens[2] if len(clean_tokens) > 2 else hist_file))
@@ -564,6 +568,7 @@ def run_builtin(cmd, clean_tokens, builtins):
                     with open(target_file, "r") as f:
                         for line in f:
                             history_list.append(line.strip('\n'))
+                    plsWriteFromHere = len(history_list)
                 except Exception as e:
                     import traceback
                     traceback.print_exc(file=sys.stderr)
@@ -577,6 +582,7 @@ def run_builtin(cmd, clean_tokens, builtins):
                     with open(target_file, "w") as f:
                         for line in history_list:
                             f.write(line + "\n")
+                    plsWriteFromHere = len(history_list)
                 except Exception as e:
                     import traceback
                     traceback.print_exc(file=sys.stderr)
@@ -588,8 +594,9 @@ def run_builtin(cmd, clean_tokens, builtins):
                     if dirname:
                         os.makedirs(dirname, exist_ok=True)
                     with open(target_file, "a") as f:
-                        for line in history_list:
+                        for line in history_list[plsWriteFromHere:]:
                             f.write(line + "\n")
+                    plsWriteFromHere = len(history_list)
                 except Exception as e:
                     import traceback
                     traceback.print_exc(file=sys.stderr)
@@ -621,7 +628,7 @@ def save_history():
     hist_file = os.environ.get("HISTFILE", os.path.expanduser("~/.bash_history"))
     try:
         with open(hist_file, "a") as f:
-            for line in history_list:
+            for line in history_list[plsWriteFromHere:]:
                 f.write(line + "\n")
     except Exception:
         pass
@@ -629,6 +636,7 @@ def save_history():
 atexit.register(save_history)
 
 def main():
+    global plsWriteFromHere
     builtins = {"echo", "exit", "type", "pwd", "cd", "jobs", "complete", "history", "declare"}
     hist_file = os.environ.get("HISTFILE", os.path.expanduser("~/.bash_history"))
     try:
@@ -637,6 +645,7 @@ def main():
                 history_list.append(line.strip('\n'))
     except Exception:
         pass
+    plsWriteFromHere = len(history_list)
     while True:
         try:
             command = read_line_raw("$ ")
