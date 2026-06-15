@@ -48,6 +48,7 @@ def parse_arguments(cmd_line):
     in_single = False
     in_double = False
     escaped = False
+    has_content = False
     
     i = 0
     while i < len(cmd_line):
@@ -56,6 +57,7 @@ def parse_arguments(cmd_line):
         if escaped:
             current_token.append(c)
             in_token = True
+            has_content = True
             escaped = False
             i += 1
             continue
@@ -77,6 +79,8 @@ def parse_arguments(cmd_line):
             val = shell_variables.get(var_name, "")
             current_token.extend(list(val))
             in_token = True
+            if val or in_double:
+                has_content = True
             i += 1
             continue
             
@@ -86,6 +90,7 @@ def parse_arguments(cmd_line):
             else:
                 current_token.append(c)
             in_token = True
+            has_content = True
             i += 1
             continue
             
@@ -100,31 +105,39 @@ def parse_arguments(cmd_line):
             else:
                 current_token.append(c)
             in_token = True
+            has_content = True
             i += 1
             continue
             
         if c == '\\':
             escaped = True
             in_token = True
+            has_content = True
         elif c == "'":
             in_single = True
             in_token = True
+            has_content = True
         elif c == '"':
             in_double = True
             in_token = True
+            has_content = True
         elif c.isspace():
             if in_token:
-                tokens.append("".join(current_token))
+                if has_content:
+                    tokens.append("".join(current_token))
                 current_token = []
                 in_token = False
+                has_content = False
         else:
             current_token.append(c)
             in_token = True
+            has_content = True
             
         i += 1
         
     if in_token:
-        tokens.append("".join(current_token))
+        if has_content:
+            tokens.append("".join(current_token))
         
     return tokens
 
