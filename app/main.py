@@ -443,9 +443,17 @@ def run_builtin(cmd, clean_tokens, builtins):
                     else:
                         print(f"{arg}: not found")
     elif cmd == "jobs":
-        for j_id in sorted(jobs_table.keys()):
+        sorted_keys = sorted(jobs_table.keys())
+        # praying to the python gods that my job signs don't segfault 😭
+        for j_id in sorted_keys:
             j = jobs_table[j_id]
-            print(f"[{j_id}]+ Running {j['command']}")
+            if j_id == sorted_keys[-1]:
+                sign = "+"
+            elif len(sorted_keys) >= 2 and j_id == sorted_keys[-2]:
+                sign = "-"
+            else:
+                sign = " "
+            print(f"[{j_id}]{sign}  {j['status']:<24}{j['command']}")
     elif cmd == "complete":
         if len(clean_tokens) == 1:
             for c_name in sorted(completions.keys()):
