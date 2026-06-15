@@ -144,9 +144,9 @@ def main():
             else:
                 pass
         else:
-            exec_path = find_executable(cmd_name)
-            if exec_path:
-                subprocess.run([cmd_name] + parts[1:], executable=exec_path)
+            stuff = find_executable(cmd_name)
+            if stuff:
+                subprocess.run([cmd_name] + parts[1:], executable=stuff)
             else:
                 print(f"{cmd_name}: command not found")
 
