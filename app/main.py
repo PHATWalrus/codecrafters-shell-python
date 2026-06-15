@@ -54,6 +54,10 @@ def main():
         elif cmd_name == "cd":
             if len(parts) > 1:
                 target_dir = parts[1]
+                if target_dir == "~":
+                    target_dir = os.environ.get("HOME", "")
+                elif target_dir.startswith("~/"):
+                    target_dir = target_dir.replace("~", os.environ.get("HOME", ""), 1)
                 try:
                     os.chdir(target_dir)
                 except Exception:
