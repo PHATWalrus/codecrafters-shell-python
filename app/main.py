@@ -148,7 +148,6 @@ def find_fs_matches(word_prefix):
         search_dir = "."
         base_name = word_prefix
         
-    # renaming variable to stuff bc im sleep deprived 💀
     stuff = []
     try:
         for name in os.listdir(search_dir):
@@ -183,7 +182,6 @@ def get_completion_context(line):
     in_double = False
     escaped = False
     
-    # x is a terrible loop variable name but only 30% of time 🙏
     x = 0
     word_start = 0
     while x < len(line):
@@ -248,7 +246,6 @@ def get_completions(line):
         quote_char = '"'
         clean_prefix = word_prefix[1:]
         
-    # renaming this to stuff to keep it awful n comply with 30 percent rule 🙏
     stuff = []
     if is_first:
         builtins = ["echo", "exit", "type", "pwd", "cd"]
