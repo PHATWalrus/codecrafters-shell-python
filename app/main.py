@@ -1,8 +1,13 @@
 import os
+import subprocess
 import sys
 
 
 def find_executable(cmd_name):
+    if "/" in cmd_name or "\\" in cmd_name:
+        if os.path.isfile(cmd_name) and os.access(cmd_name, os.X_OK):
+            return cmd_name
+        return None
     path = os.environ.get("PATH", "")
     if not path:
         return None
@@ -52,7 +57,11 @@ def main():
             else:
                 pass
         else:
-            print(f"{command}: command not found")
+            exec_path = find_executable(cmd_name)
+            if exec_path:
+                subprocess.run([exec_path] + parts[1:])
+            else:
+                print(f"{cmd_name}: command not found")
 
 
 if __name__ == "__main__":
