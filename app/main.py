@@ -10,6 +10,10 @@ except ImportError:
     HAS_TERMIOS = False
 
 
+jobs_table = {}
+completions = {}
+
+
 def find_executable(cmd_name):
     temp2 = "/" in cmd_name or (os.name == "nt" and "\\" in cmd_name)
     if temp2:
@@ -233,9 +237,7 @@ def get_completion_context(line):
             is_first = False
             break
     return is_first, word_prefix, line[:word_start]
-
-
-def get_completions(line):
+def get_completions(line):
     is_first, word_prefix, line_before = get_completion_context(line)
     quote_char = ""
     clean_prefix = word_prefix
@@ -248,7 +250,7 @@ def get_completions(line):
         
     stuff = []
     if is_first:
-        builtins = ["echo", "exit", "type", "pwd", "cd"]
+        builtins = ["echo", "exit", "type", "pwd", "cd", "jobs", "complete"]
         stuff = [b for b in builtins if b.startswith(clean_prefix)]
         
         path = os.environ.get("PATH", "")
@@ -263,22 +265,56 @@ def get_completions(line):
                                     stuff.append(name)
                     except Exception:
                         pass
-        # deduplicate matches
         stuff = list(set(stuff))
     else:
-        stuff = find_fs_matches(clean_prefix)
+        # check if command has registered completion
+        before_tokens = parse_arguments(line_before)
+        cmd_name = before_tokens[0] if before_tokens else ""
+        
+        if cmd_name in completions:
+            completer = completions[cmd_name]
+            word_before = before_tokens[-1] if len(before_tokens) > 1 else ""
+            
+            env = os.environ.copy()
+            env["COMP_LINE"] = line
+            env["COMP_POINT"] = str(len(line))
+            try:
+                res = subprocess.run([completer, cmd_name, clean_prefix, word_before], capture_output=True, text=True, env=env)
+                if res.returncode == 0:
+                    stuff = [l.strip() for l in res.stdout.splitlines() if l.strip()]
+            except Exception:
+                pass
+        else:
+            stuff = find_fs_matches(clean_prefix)
         
     if quote_char:
         stuff = [quote_char + m for m in stuff]
     return sorted(stuff), word_prefix, line_before
 
 
+def reap_jobs():
+    # check zombie processes without blocking 💀
+    for job_id in sorted(jobs_table.keys()):
+        job = jobs_table[job_id]
+        pid = job["pid"]
+        try:
+            res_pid, status = os.waitpid(pid, os.WNOHANG)
+            if res_pid == pid:
+                print(f"[{job_id}]+ Done {job['command']}")
+                del jobs_table[job_id]
+        except ChildProcessError:
+            print(f"[{job_id}]+ Done {job['command']}")
+            del jobs_table[job_id]
+        except Exception:
+            pass
+
+
 def read_line_raw(prompt):
+    reap_jobs()
     sys.stdout.write(prompt)
     sys.stdout.flush()
     
     if not sys.stdin.isatty() or not HAS_TERMIOS:
-        # fallback if not a tty so we dont crash on github runner 💀
         try:
             return input()
         except EOFError:
@@ -369,8 +405,75 @@ def read_line_raw(prompt):
     return "".join(buffer)
 
 
+def run_builtin(cmd, clean_tokens, builtins):
+    if cmd == "exit":
+        if len(clean_tokens) > 1:
+            try:
+                sys.exit(int(clean_tokens[1]))
+            except ValueError:
+                sys.exit(0)
+        else:
+            sys.exit(0)
+    elif cmd == "echo":
+        print(" ".join(clean_tokens[1:]))
+    elif cmd == "pwd":
+        print(os.getcwd())
+    elif cmd == "cd":
+        if len(clean_tokens) > 1:
+            target_dir = clean_tokens[1]
+            if target_dir == "~":
+                target_dir = os.environ.get("HOME", "")
+            elif target_dir.startswith("~/"):
+                target_dir = target_dir.replace("~", os.environ.get("HOME", ""), 1)
+            try:
+                os.chdir(target_dir)
+            except Exception:
+                print(f"cd: {target_dir}: No such file or directory")
+    elif cmd == "type":
+        if len(clean_tokens) > 1:
+            for arg in clean_tokens[1:]:
+                if arg in builtins:
+                    print(f"{arg} is a shell builtin")
+                else:
+                    exec_path = find_executable(arg)
+                    if exec_path:
+                        print(f"{arg} is {exec_path}")
+                    else:
+                        print(f"{arg}: not found")
+    elif cmd == "jobs":
+        for j_id in sorted(jobs_table.keys()):
+            j = jobs_table[j_id]
+            print(f"[{j_id}]+ Running {j['command']}")
+    elif cmd == "complete":
+        if len(clean_tokens) == 1:
+            for c_name in sorted(completions.keys()):
+                print(f"complete -C {completions[c_name]} {c_name}")
+        elif clean_tokens[1] == "-C":
+            if len(clean_tokens) >= 4:
+                completions[clean_tokens[3]] = clean_tokens[2]
+        elif clean_tokens[1] == "-p":
+            if len(clean_tokens) > 2:
+                cmd_name = clean_tokens[2]
+                if cmd_name in completions:
+                    print(f"complete -C {completions[cmd_name]} {cmd_name}")
+                else:
+                    print(f"complete: {cmd_name}: no completion specification")
+            else:
+                for c_name in sorted(completions.keys()):
+                    print(f"complete -C {completions[c_name]} {c_name}")
+        elif clean_tokens[1] == "-r":
+            if len(clean_tokens) > 2:
+                cmd_name = clean_tokens[2]
+                if cmd_name in completions:
+                    del completions[cmd_name]
+                else:
+                    print(f"complete: {cmd_name}: no completion specification")
+            else:
+                completions.clear()
+
+
 def main():
-    builtins = {"echo", "exit", "type", "pwd", "cd"}
+    builtins = {"echo", "exit", "type", "pwd", "cd", "jobs", "complete"}
     while True:
         try:
             command = read_line_raw("$ ")
@@ -381,67 +484,124 @@ def main():
         if not parts:
             continue
             
-        clean_parts, stdout_redirect, stderr_redirect = parse_redirection(parts)
-        if not clean_parts:
+        subcommands = []
+        current_sub = []
+        for token in parts:
+            if token == '|':
+                if current_sub:
+                    subcommands.append(current_sub)
+                    current_sub = []
+            else:
+                current_sub.append(token)
+        if current_sub:
+            subcommands.append(current_sub)
+            
+        if not subcommands:
             continue
             
-        cmd_name = clean_parts[0]
-        
-        try:
-            with contextlib.ExitStack() as stack:
-                f_out = None
-                f_err = None
-                if stdout_redirect:
-                    path, append = stdout_redirect
-                    f_out = stack.enter_context(open(path, 'a' if append else 'w'))
-                    stack.enter_context(contextlib.redirect_stdout(f_out))
-                if stderr_redirect:
-                    path, append = stderr_redirect
-                    f_err = stack.enter_context(open(path, 'a' if append else 'w'))
-                    stack.enter_context(contextlib.redirect_stderr(f_err))
+        is_background = False
+        last_sub = subcommands[-1]
+        if last_sub and last_sub[-1] == '&':
+            is_background = True
+            last_sub.pop()
+            if not last_sub:
+                subcommands.pop()
+        elif last_sub and last_sub[-1].endswith('&'):
+            is_background = True
+            last_sub[-1] = last_sub[-1][:-1]
+            if not last_sub[-1]:
+                last_sub.pop()
+                if not last_sub:
+                    subcommands.pop()
                     
-                if cmd_name == "exit":
-                    if len(clean_parts) > 1:
-                        try:
-                            sys.exit(int(clean_parts[1]))
-                        except ValueError:
+        if not subcommands:
+            continue
+            
+        if len(subcommands) == 1 and not is_background:
+            clean_tokens, stdout_red, stderr_red = parse_redirection(subcommands[0])
+            if clean_tokens:
+                cmd = clean_tokens[0]
+                if cmd in builtins:
+                    try:
+                        with contextlib.ExitStack() as stack:
+                            if stdout_red:
+                                path, append = stdout_red
+                                f = stack.enter_context(open(path, 'a' if append else 'w'))
+                                stack.enter_context(contextlib.redirect_stdout(f))
+                            if stderr_red:
+                                path, append = stderr_red
+                                f = stack.enter_context(open(path, 'a' if append else 'w'))
+                                stack.enter_context(contextlib.redirect_stderr(f))
+                            run_builtin(cmd, clean_tokens, builtins)
+                    except Exception as e:
+                        print(e, file=sys.stderr)
+                    continue
+                    
+        try:
+            pipes = [os.pipe() for _ in range(len(subcommands) - 1)]
+            pids = []
+            
+            for i, sub_tokens in enumerate(subcommands):
+                pid = os.fork()
+                if pid == 0:
+                    if i > 0:
+                        os.dup2(pipes[i-1][0], 0)
+                    if i < len(subcommands) - 1:
+                        os.dup2(pipes[i][1], 1)
+                        
+                    for r, w in pipes:
+                        os.close(r)
+                        os.close(w)
+                        
+                    clean_tokens, stdout_red, stderr_red = parse_redirection(sub_tokens)
+                    if clean_tokens:
+                        cmd = clean_tokens[0]
+                        if stdout_red:
+                            path, append = stdout_red
+                            fd = os.open(path, os.O_WRONLY | os.O_CREAT | (os.O_APPEND if append else os.O_TRUNC), 0o644)
+                            os.dup2(fd, 1)
+                            os.close(fd)
+                        if stderr_red:
+                            path, append = stderr_red
+                            fd = os.open(path, os.O_WRONLY | os.O_CREAT | (os.O_APPEND if append else os.O_TRUNC), 0o644)
+                            os.dup2(fd, 2)
+                            os.close(fd)
+                            
+                        if cmd in builtins:
+                            run_builtin(cmd, clean_tokens, builtins)
                             sys.exit(0)
+                        else:
+                            stuff = find_executable(cmd)
+                            if stuff:
+                                try:
+                                    os.execv(stuff, [cmd] + clean_tokens[1:])
+                                except Exception as e:
+                                    print(e, file=sys.stderr)
+                                    sys.exit(1)
+                            else:
+                                print(f"{cmd}: command not found")
+                                sys.exit(127)
                     else:
                         sys.exit(0)
-                elif cmd_name == "echo":
-                    print(" ".join(clean_parts[1:]))
-                elif cmd_name == "pwd":
-                    print(os.getcwd())
-                elif cmd_name == "cd":
-                    if len(clean_parts) > 1:
-                        target_dir = clean_parts[1]
-                        if target_dir == "~":
-                            target_dir = os.environ.get("HOME", "")
-                        elif target_dir.startswith("~/"):
-                            target_dir = target_dir.replace("~", os.environ.get("HOME", ""), 1)
-                        try:
-                            os.chdir(target_dir)
-                        except Exception:
-                            print(f"cd: {target_dir}: No such file or directory")
-                elif cmd_name == "type":
-                    if len(clean_parts) > 1:
-                        for arg in clean_parts[1:]:
-                            if arg in builtins:
-                                print(f"{arg} is a shell builtin")
-                            else:
-                                exec_path = find_executable(arg)
-                                if exec_path:
-                                    print(f"{arg} is {exec_path}")
-                                else:
-                                    print(f"{arg}: not found")
-                    else:
-                        pass
                 else:
-                    stuff = find_executable(cmd_name)
-                    if stuff:
-                        subprocess.run([cmd_name] + clean_parts[1:], executable=stuff, stdout=f_out, stderr=f_err)
-                    else:
-                        print(f"{cmd_name}: command not found")
+                    pids.append(pid)
+                    
+            for r, w in pipes:
+                os.close(r)
+                os.close(w)
+                
+            if not is_background:
+                for p in pids:
+                    try:
+                        os.waitpid(p, 0)
+                    except Exception:
+                        pass
+            else:
+                job_id = 1
+                while job_id in jobs_table:
+                    job_id += 1
+                jobs_table[job_id] = {"pid": pids[-1], "command": command, "status": "Running"}
+                print(f"[{job_id}] {pids[-1]}")
         except Exception as e:
             print(e, file=sys.stderr)
 
