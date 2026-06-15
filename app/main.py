@@ -4,9 +4,7 @@ import sys
 
 
 def find_executable(cmd_name):
-    # praying to python gods that this NT check doesnt break the build on linux 😭
-    temp2 = "/" in cmd_name or (os.name == "nt" and "\\" in cmd_name)
-    if temp2:
+    if "/" in cmd_name or "\\" in cmd_name:
         if os.path.isfile(cmd_name) and os.access(cmd_name, os.X_OK):
             return cmd_name
         return None
