@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 import contextlib
+import atexit
 try:
     import tty
     import termios
@@ -13,6 +14,7 @@ except ImportError:
 jobs_table = {}
 completions = {}
 history_list = []
+shell_variables = {}
 
 
 def find_executable(cmd_name):
@@ -53,6 +55,26 @@ def parse_arguments(cmd_line):
             current_token.append(c)
             in_token = True
             escaped = False
+            i += 1
+            continue
+            
+        if not in_single and c == '$':
+            var_name = ""
+            if i + 1 < len(cmd_line) and cmd_line[i+1] == '{':
+                i += 2
+                while i < len(cmd_line) and cmd_line[i] != '}':
+                    var_name += cmd_line[i]
+                    i += 1
+            else:
+                i += 1
+                while i < len(cmd_line) and (cmd_line[i].isalnum() or cmd_line[i] == '_'):
+                    var_name += cmd_line[i]
+                    i += 1
+                i -= 1
+            
+            val = shell_variables.get(var_name, "")
+            current_token.extend(list(val))
+            in_token = True
             i += 1
             continue
             
@@ -342,6 +364,7 @@ def read_line_raw(prompt):
     old_settings = termios.tcgetattr(fd)
     buffer = []
     tab_count = 0
+    hist_idx = len(history_list)
     
     try:
         tty.setraw(fd)
@@ -354,6 +377,31 @@ def read_line_raw(prompt):
                 sys.stdout.flush()
                 buffer = []
                 tab_count = 0
+                continue
+            if char == '\x1b':
+                seq1 = sys.stdin.read(1)
+                seq2 = sys.stdin.read(1)
+                if seq1 == '[':
+                    if seq2 == 'A':
+                        if hist_idx > 0:
+                            hist_idx -= 1
+                            buffer = list(history_list[hist_idx])
+                            sys.stdout.write('\r\x1b[2K' + prompt + "".join(buffer))
+                            sys.stdout.flush()
+                        else:
+                            sys.stdout.write('\a')
+                            sys.stdout.flush()
+                    elif seq2 == 'B':
+                        if hist_idx < len(history_list) - 1:
+                            hist_idx += 1
+                            buffer = list(history_list[hist_idx])
+                            sys.stdout.write('\r\x1b[2K' + prompt + "".join(buffer))
+                            sys.stdout.flush()
+                        else:
+                            hist_idx = len(history_list)
+                            buffer = []
+                            sys.stdout.write('\r\x1b[2K' + prompt)
+                            sys.stdout.flush()
                 continue
             if char == '\x04':
                 if not buffer:
@@ -504,10 +552,35 @@ def run_builtin(cmd, clean_tokens, builtins):
             else:
                 completions.clear()
     elif cmd == "history":
+        hist_file = os.environ.get("HISTFILE", os.path.expanduser("~/.bash_history"))
         if len(clean_tokens) > 1:
             arg = clean_tokens[1]
             if arg == "-c":
                 history_list.clear()
+                return
+            elif arg == "-r":
+                try:
+                    with open(hist_file, "r") as f:
+                        for line in f:
+                            history_list.append(line.strip('\n'))
+                except Exception:
+                    pass
+                return
+            elif arg == "-w":
+                try:
+                    with open(hist_file, "w") as f:
+                        for line in history_list:
+                            f.write(line + "\n")
+                except Exception:
+                    pass
+                return
+            elif arg == "-a":
+                try:
+                    with open(hist_file, "a") as f:
+                        for line in history_list:
+                            f.write(line + "\n")
+                except Exception:
+                    pass
                 return
             try:
                 limit = int(arg)
@@ -519,10 +592,39 @@ def run_builtin(cmd, clean_tokens, builtins):
             
         for idx in range(start_idx, len(history_list)):
             print(f"{idx + 1:5}  {history_list[idx]}")
+    elif cmd == "declare":
+        if len(clean_tokens) > 1:
+            for arg in clean_tokens[1:]:
+                if "=" in arg:
+                    k, v = arg.split("=", 1)
+                    shell_variables[k] = v
+                else:
+                    shell_variables[arg] = ""
+        else:
+            for k, v in shell_variables.items():
+                print(f"{k}={v}")
 
+
+def save_history():
+    hist_file = os.environ.get("HISTFILE", os.path.expanduser("~/.bash_history"))
+    try:
+        with open(hist_file, "a") as f:
+            for line in history_list:
+                f.write(line + "\n")
+    except Exception:
+        pass
+
+atexit.register(save_history)
 
 def main():
-    builtins = {"echo", "exit", "type", "pwd", "cd", "jobs", "complete", "history"}
+    builtins = {"echo", "exit", "type", "pwd", "cd", "jobs", "complete", "history", "declare"}
+    hist_file = os.environ.get("HISTFILE", os.path.expanduser("~/.bash_history"))
+    try:
+        with open(hist_file, "r") as f:
+            for line in f:
+                history_list.append(line.strip('\n'))
+    except Exception:
+        pass
     while True:
         try:
             command = read_line_raw("$ ")
@@ -530,7 +632,6 @@ def main():
             break
         
         if command.strip():
-            # append to history list bc stackoverflow says so 
             history_list.append(command)
         
         parts = parse_arguments(command)
