@@ -651,14 +651,14 @@ def run_builtin(cmd, clean_tokens, builtins):
                     if "=" in arg:
                         k, v = arg.split("=", 1)
                         if not is_valid_identifier(k):
-                            sys.stderr.write(f"declare: '{k}': not a valid identifier\n")
+                            sys.stderr.write(f"declare: `{arg}': not a valid identifier\n")
                             continue
                         shell_variables[k] = v
                         if is_export:
                             os.environ[k] = v
                     else:
                         if not is_valid_identifier(arg):
-                            sys.stderr.write(f"declare: '{arg}': not a valid identifier\n")
+                            sys.stderr.write(f"declare: `{arg}': not a valid identifier\n")
                             continue
                         if arg not in shell_variables:
                             shell_variables[arg] = ""
