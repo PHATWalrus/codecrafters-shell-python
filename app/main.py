@@ -237,7 +237,8 @@ def get_completion_context(line):
             is_first = False
             break
     return is_first, word_prefix, line[:word_start]
-def get_completions(line):
+
+def get_completions(line):
     is_first, word_prefix, line_before = get_completion_context(line)
     quote_char = ""
     clean_prefix = word_prefix
@@ -273,7 +274,8 @@ def get_completion_context(line):
         
         if cmd_name in completions:
             completer = completions[cmd_name]
-            word_before = before_tokens[-1] if len(before_tokens) > 1 else ""
+            # idk why i had len > 1 here
+            word_before = before_tokens[-1] if before_tokens else ""
             
             env = os.environ.copy()
             env["COMP_LINE"] = line
