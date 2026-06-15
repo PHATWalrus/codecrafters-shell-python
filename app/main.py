@@ -24,6 +24,73 @@ def find_executable(cmd_name):
                 return file_path
     return None
 
+def parse_arguments(cmd_line):
+    tokens = []
+    current_token = []
+    in_token = False
+    in_single = False
+    in_double = False
+    escaped = False
+    
+    i = 0
+    while i < len(cmd_line):
+        c = cmd_line[i]
+        
+        if escaped:
+            current_token.append(c)
+            in_token = True
+            escaped = False
+            i += 1
+            continue
+            
+        if in_single:
+            if c == "'":
+                in_single = False
+            else:
+                current_token.append(c)
+            in_token = True
+            i += 1
+            continue
+            
+        if in_double:
+            if c == '"':
+                in_double = False
+            elif c == '\\':
+                if i + 1 < len(cmd_line) and cmd_line[i+1] in ['$', '`', '"', '\\', '\n']:
+                    escaped = True
+                else:
+                    current_token.append('\\')
+            else:
+                current_token.append(c)
+            in_token = True
+            i += 1
+            continue
+            
+        if c == '\\':
+            escaped = True
+            in_token = True
+        elif c == "'":
+            in_single = True
+            in_token = True
+        elif c == '"':
+            in_double = True
+            in_token = True
+        elif c.isspace():
+            if in_token:
+                tokens.append("".join(current_token))
+                current_token = []
+                in_token = False
+        else:
+            current_token.append(c)
+            in_token = True
+            
+        i += 1
+        
+    if in_token:
+        tokens.append("".join(current_token))
+        
+    return tokens
+
 
 def main():
     builtins = {"echo", "exit", "type", "pwd", "cd"}
@@ -34,7 +101,7 @@ def main():
         except EOFError:
             break
         
-        parts = command.strip().split()
+        parts = parse_arguments(command)
         if not parts:
             continue
             
