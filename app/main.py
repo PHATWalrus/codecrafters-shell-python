@@ -1,4 +1,16 @@
+import os
 import sys
+
+
+def find_executable(cmd_name):
+    path = os.environ.get("PATH", "")
+    if not path:
+        return None
+    for directory in path.split(os.pathsep):
+        file_path = os.path.join(directory, cmd_name)
+        if os.path.isfile(file_path) and os.access(file_path, os.X_OK):
+            return file_path
+    return None
 
 
 def main():
@@ -32,7 +44,11 @@ def main():
                     if arg in builtins:
                         print(f"{arg} is a shell builtin")
                     else:
-                        print(f"{arg}: not found")
+                        exec_path = find_executable(arg)
+                        if exec_path:
+                            print(f"{arg} is {exec_path}")
+                        else:
+                            print(f"{arg}: not found")
             else:
                 pass
         else:
