@@ -574,7 +574,6 @@ def run_builtin(cmd, clean_tokens, builtins):
                     dirname = os.path.dirname(target_file)
                     if dirname:
                         os.makedirs(dirname, exist_ok=True)
-                    sys.stderr.write(f"DIAG: dirname={repr(dirname)}, exists={os.path.exists(dirname)}, isdir={os.path.isdir(dirname)}\n")
                     with open(target_file, "w") as f:
                         for line in history_list:
                             f.write(line + "\n")
