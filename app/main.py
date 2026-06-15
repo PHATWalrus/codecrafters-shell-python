@@ -26,7 +26,7 @@ def find_executable(cmd_name):
 
 
 def main():
-    builtins = {"echo", "exit", "type"}
+    builtins = {"echo", "exit", "type", "pwd"}
     while True:
         sys.stdout.write("$ ")
         try:
@@ -49,6 +49,8 @@ def main():
                 sys.exit(0)
         elif cmd_name == "echo":
             print(" ".join(parts[1:]))
+        elif cmd_name == "pwd":
+            print(os.getcwd())
         elif cmd_name == "type":
             if len(parts) > 1:
                 # check each command name
