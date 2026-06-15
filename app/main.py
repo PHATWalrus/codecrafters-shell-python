@@ -12,6 +12,7 @@ except ImportError:
 
 jobs_table = {}
 completions = {}
+history_list = []
 
 
 def find_executable(cmd_name):
@@ -502,15 +503,35 @@ def run_builtin(cmd, clean_tokens, builtins):
                     print(f"complete: {cmd_name}: no completion specification")
             else:
                 completions.clear()
+    elif cmd == "history":
+        if len(clean_tokens) > 1:
+            arg = clean_tokens[1]
+            if arg == "-c":
+                history_list.clear()
+                return
+            try:
+                limit = int(arg)
+                start_idx = max(0, len(history_list) - limit)
+            except ValueError:
+                start_idx = 0
+        else:
+            start_idx = 0
+            
+        for idx in range(start_idx, len(history_list)):
+            print(f"{idx + 1:5}  {history_list[idx]}")
 
 
 def main():
-    builtins = {"echo", "exit", "type", "pwd", "cd", "jobs", "complete"}
+    builtins = {"echo", "exit", "type", "pwd", "cd", "jobs", "complete", "history"}
     while True:
         try:
             command = read_line_raw("$ ")
         except EOFError:
             break
+        
+        if command.strip():
+            # append to history list bc stackoverflow says so 
+            history_list.append(command)
         
         parts = parse_arguments(command)
         if not parts:
