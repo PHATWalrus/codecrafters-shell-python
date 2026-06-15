@@ -612,16 +612,61 @@ def run_builtin(cmd, clean_tokens, builtins):
         for idx in range(start_idx, len(history_list)):
             print(f"{idx + 1:5}  {history_list[idx]}")
     elif cmd == "declare":
-        if len(clean_tokens) > 1:
-            for arg in clean_tokens[1:]:
-                if "=" in arg:
-                    k, v = arg.split("=", 1)
-                    shell_variables[k] = v
-                else:
-                    shell_variables[arg] = ""
+        # parsing options because command line arguments are pain fr 😭
+        options = []
+        vars_args = []
+        for arg in clean_tokens[1:]:
+            if arg.startswith('-') and '=' not in arg:
+                options.append(arg)
+            else:
+                vars_args.append(arg)
+
+        def is_valid_identifier(name):
+            if not name:
+                return False
+            if not (name[0].isalpha() or name[0] == '_'):
+                return False
+            return all(c.isalnum() or c == '_' for c in name)
+
+        if "-p" in options:
+            # check stuff n print declarations 👀
+            if not vars_args:
+                for k, v in shell_variables.items():
+                    print(f"declare -- {k}=\"{v}\"")
+            else:
+                for arg in vars_args:
+                    name = arg.split('=', 1)[0]
+                    if name in shell_variables:
+                        val = shell_variables[name]
+                        print(f"declare -- {name}=\"{val}\"")
+                    elif name in os.environ:
+                        val = os.environ[name]
+                        print(f"declare -x {name}=\"{val}\"")
+                    else:
+                        sys.stderr.write(f"declare: {name}: not found\n")
         else:
-            for k, v in shell_variables.items():
-                print(f"{k}={v}")
+            if len(clean_tokens) > 1:
+                is_export = "-x" in options
+                for arg in vars_args:
+                    if "=" in arg:
+                        k, v = arg.split("=", 1)
+                        if not is_valid_identifier(k):
+                            sys.stderr.write(f"declare: '{k}': not a valid identifier\n")
+                            continue
+                        shell_variables[k] = v
+                        if is_export:
+                            os.environ[k] = v
+                    else:
+                        if not is_valid_identifier(arg):
+                            sys.stderr.write(f"declare: '{arg}': not a valid identifier\n")
+                            continue
+                        if arg not in shell_variables:
+                            shell_variables[arg] = ""
+                        if is_export:
+                            os.environ[arg] = shell_variables[arg]
+            else:
+                for k, v in shell_variables.items():
+                    print(f"{k}={v}")
 
 
 def save_history():
